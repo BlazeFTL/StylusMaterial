@@ -1,8 +1,6 @@
 import './intro';
 import '@/js/browser';
-import {
-  k_msgExec, kBadFavs, kInvokeAPI, kResolve, pEditorPanelAutoHide, pKeyMap,
-} from '@/js/consts';
+import {k_msgExec, kBadFavs, kInvokeAPI, pEditorPanelAutoHide, pKeyMap} from '@/js/consts';
 import {DNR, getRuleIds, updateDynamicRules, updateSessionRules} from '@/js/dnr';
 import {_execute, onMessage} from '@/js/msg';
 import {API} from '@/js/msg-api';
@@ -13,7 +11,7 @@ import {broadcast, pingTab} from './broadcast';
 import './broadcast-injector-config';
 import initBrowserCommandsApi from './browser-cmd-hotkeys';
 import {setSystemDark} from './color-scheme';
-import {bgBusy, bgInit, bgPreInit, dataHub} from './common';
+import {bgBusy, bgInit, bgInitFinalize, bgPreInit, dataHub, start} from './common';
 import reinjectContentScripts from './content-scripts';
 import initContextMenus from './context-menus';
 import {draftsDB, mirrorStorage, prefsDB, stateDB} from './db';
@@ -21,7 +19,7 @@ import download from './download';
 import {refreshIconsWhenReady} from './icon-manager';
 import setClientData from './set-client-data';
 import * as styleMan from './style-manager';
-import {inferHomepages} from './style-manager/fixer';
+import {fixUrlPrefixInLess, inferHomepages} from './style-manager/fixer';
 import {styleMap} from './style-manager/util';
 import initStyleViaApi from './style-via-api';
 import './style-via-webrequest';
@@ -96,11 +94,15 @@ chrome.runtime.onInstalled.addListener(({reason, previousVersion}) => {
     prefsDB.delete(kBadFavs); // old Stylus marked all icons as bad when network was offline
   }
   if (/^[23]\.3\.(1[89]|2[0-3])$/.test(previousVersion)) { // .18-.23 didn't set home url
-    if (bgInit?.length) bgInit.push(inferHomepages);
-    else inferHomepages();
+    if (!bgInitFinalize?.push(inferHomepages))
+      inferHomepages();
+  }
+  if (/^1|^2\.([1-3]\.|4\.1?\d$)/.test(previousVersion)) { // 2.4.20 fixed it
+    if (!bgInitFinalize?.push(fixUrlPrefixInLess))
+      fixUrlPrefixInLess();
   }
   if (__.MV3) {
-    (bgPreInit?.length ? bgPreInit : bgInit || []).push(
+    (bgPreInit || bgInit || bgInitFinalize || []).push(
       DNR.getDynamicRules().then(rules => updateDynamicRules(undefined, getRuleIds(rules)))
         .then(() => prefs.ready)
         .then(() => usercssMan.toggleUrlInstaller()),
@@ -150,12 +152,7 @@ onMessage.set((m, sender) => {
 //#endregion
 
 (async () => {
-  const numPreInit = bgPreInit.length;
-  await Promise.all(bgPreInit);
-  await Promise.all(bgPreInit.slice(numPreInit)); // added by an event listener on wake-up
-  bgPreInit.length = 0;
-  await Promise.all(bgInit.splice(0).map(v => typeof v === 'function' ? v() : v));
-  bgBusy[kResolve]();
+  await start();
   if (__.B_FIREFOX || __.B_ANY && FIREFOX) {
     initBrowserCommandsApi();
     initContextMenus();
