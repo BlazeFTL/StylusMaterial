@@ -84,8 +84,14 @@ function trimCache() {
   }
 }
 
+/**
+ * @param {MatchQuery} query
+ * @param {StyleSection} section
+ * @param {boolean} [skipEmptyGlobal]
+ * @return {string|boolean}
+ */
 export function urlMatchSection(query, section, skipEmptyGlobal) {
-  let dd, ddL, pp, ppL, rr, rrL, uu, uuL;
+  let dd, ddL, pp, ppL, rr, rrL, uu, uuL, url;
   if (
     (dd = section.domains) && (ddL = dd.length) && dd.some(urlMatchDomain, query) ||
     (pp = section.urlPrefixes) && (ppL = pp.length) && pp.some(urlMatchPrefix, query) ||
@@ -94,8 +100,8 @@ export function urlMatchSection(query, section, skipEmptyGlobal) {
        but the spec is outdated and doesn't account for SPA sites,
        so we only respect it for `url()` function */
     (uu = section.urls) && (uuL = uu.length) && (
-      uu.includes(query.url) ||
-      uu.includes(query.urlWithoutHash ??= query.url.split('#', 1)[0])
+      uu.includes(url = query.url) ||
+      url !== (url = query.urlWithoutHash ??= url.split('#', 1)[0]) && uu.includes(url)
     ) ||
     (rr = section.regexps) && (rrL = rr.length) && rr.some(urlMatchRegexp, query)
   ) {
@@ -114,12 +120,12 @@ export function urlMatchSection(query, section, skipEmptyGlobal) {
   return !rrL && !ppL && !uuL && !ddL &&
     // We allow only intentionally targeted sections for own pages
     !(query.isOwnPage ??= query.url.startsWith(ownRoot)) &&
-    (!skipEmptyGlobal || styleCodeAt(section) >= 0);
+    (!skipEmptyGlobal || (section.codeAt ?? styleCodeAt(section)) >= 0);
 }
 
 /** @this {MatchQuery} */
 function urlMatchDomain(d) {
-  const _d = this.domain ??= tryURL(this.url).hostname;
+  const _d = this.domain ??= tryURL(this.url)?.hostname || '';
   return d === _d ||
     _d[_d.length - d.length - 1] === '.' && _d.endsWith(d);
 }
