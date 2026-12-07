@@ -220,6 +220,8 @@ const btn = (a, d, title) =>
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fold = s => s === s.toLowerCase();
 const getEds = () => editor.getEditors(true).filter(Boolean);
+const NL = '\u21b5';
+const dec = v => v.replace(/\u21b5/g, '\n');
 const clean = s => s.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, '');
 const Q = {raw: null, s: '', q: '', o: {caseFold: true}};
 
@@ -229,7 +231,7 @@ const Q = {raw: null, s: '', q: '', o: {caseFold: true}};
 function getQ() {
   const raw = findEl.value;
   if (raw === Q.raw) return Q;
-  const s = clean(raw);
+  const s = clean(dec(raw));
   const caseFold = fold(s);
   const o = {caseFold};
   let q = s;
@@ -453,7 +455,7 @@ function replaceOne() {
     const c = cm.getSearchCursor(q, a, o);
     if (c.findNext() && !CodeMirror.cmpPos(c.from(), a) && !CodeMirror.cmpPos(c.to(), b)) {
       clearCur();
-      cm.replaceSelection(clean(replEl.value), 'end');
+      cm.replaceSelection(clean(dec(replEl.value)), 'end');
     }
   }
   step(1);
@@ -463,7 +465,7 @@ function replaceOne() {
 function replaceAll() {
   const {s, q, o} = getQ();
   if (!s) return;
-  const r = clean(replEl.value);
+  const r = clean(dec(replEl.value));
   let n = 0;
   clearCur();
   for (const cm of getEds()) {
@@ -540,8 +542,8 @@ function build() {
   bar.id = 'md-sb';
   bar.hidden = true;
   const field = (id, ph, extra) =>
-    `<div class="md-sb-field"><textarea id="${id}" rows="1" wrap="off" placeholder="${ph}" autocomplete="off" ` +
-    `autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${id === 'md-sb-find' ? 'search' : 'done'}"></textarea>${extra}</div>`;
+    `<div class="md-sb-field"><input id="${id}" type="text" placeholder="${ph}" autocomplete="off" ` +
+    `autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${id === 'md-sb-find' ? 'search' : 'done'}">${extra}</div>`;
   bar.innerHTML =
     '<div class="md-sb-row">' +
     field('md-sb-find', 'Search', '<span class="md-sb-count"></span>') +
@@ -577,19 +579,32 @@ function build() {
       ACTIONS[el.dataset.a]();
     }
   });
-  // multi-line text only comes from paste; the Enter key (also from IMEs) runs the action
-  const enterOnly = (el, fn) => el.addEventListener('beforeinput', e => {
-    const t = e.inputType;
-    if (t === 'insertLineBreak' || t === 'insertParagraph' || (t === 'insertText' && e.data === '\n')) {
-      e.preventDefault();
-      fn();
-    }
-  });
-  enterOnly(findEl, () => {
-    clearTimeout(timer);
-    ACTIONS.next();
-  });
-  enterOnly(replEl, replaceOne);
+  // Firefox flattens newlines in single-line inputs: keep them as a visible marker (decoded by dec())
+  const multiline = el => {
+    const put = t => {
+      const v = t.replace(/\r\n?|\n/g, NL);
+      if (!document.execCommand('insertText', false, v)) {
+        el.setRangeText(v, el.selectionStart, el.selectionEnd, 'end');
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+    };
+    el.addEventListener('paste', e => {
+      const t = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (t && /[\r\n]/.test(t)) {
+        e.preventDefault();
+        put(t);
+      }
+    });
+    el.addEventListener('beforeinput', e => {
+      const t = e.data || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+      if (t && /[\r\n]/.test(t) && e.cancelable && !e.isComposing) {
+        e.preventDefault();
+        put(t);
+      }
+    });
+  };
+  multiline(findEl);
+  multiline(replEl);
   findEl.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(refresh, 80);
@@ -706,7 +721,7 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   background: var(--md-surface-v, #e3e7f2);
 }
 #md-sb .md-sb-field:focus-within { box-shadow: 0 0 0 2px var(--md-primary, #0b57d0); }
-#md-sb textarea {
+#md-sb input {
   display: block;
   flex: 1 1 auto;
   width: auto;
@@ -715,23 +730,18 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   min-height: 0;
   box-sizing: border-box;
   margin: 0;
-  padding: 11px 6px 11px 14px;
+  padding: 0 6px 0 14px;
   border: 0 !important;
   border-radius: 20px !important;
   outline: none !important;
   background: transparent !important;
   color: var(--md-text, inherit) !important;
-  font: 14px/18px var(--family, system-ui, sans-serif);
-  white-space: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  resize: none;
+  font: 14px/1.2 var(--family, system-ui, sans-serif);
   box-shadow: none;
 }
-#md-sb .md-sb-field:not(:has(.md-sb-count)) textarea,
-#md-sb .md-sb-field:has(.md-sb-count:empty) textarea { padding-right: 14px; }
-#md-sb textarea:focus { box-shadow: none !important; }
+#md-sb .md-sb-field:not(:has(.md-sb-count)) input,
+#md-sb .md-sb-field:has(.md-sb-count:empty) input { padding-right: 14px; }
+#md-sb input:focus { box-shadow: none !important; }
 #md-sb .md-sb-count {
   flex: 0 0 auto;
   min-width: 36px;
