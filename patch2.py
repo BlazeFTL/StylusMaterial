@@ -722,8 +722,9 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   background: transparent !important;
   color: var(--md-text, inherit) !important;
   font: 14px/18px var(--family, system-ui, sans-serif);
-  white-space: pre;
-  overflow: auto;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   resize: none;
   box-shadow: none;
