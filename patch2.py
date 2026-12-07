@@ -193,6 +193,7 @@ const ICON = {
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
 const MAX = 9999;
+const MAX_H = 112;
 
 let header;
 let bar;
@@ -221,6 +222,11 @@ const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fold = s => s === s.toLowerCase();
 const opts = s => ({caseFold: fold(s)});
 const getEds = () => editor.getEditors(true).filter(Boolean);
+const grow = el => {
+  if (!el || !el.getClientRects().length) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, MAX_H) + 'px';
+};
 const startOf = cm => ({line: cm.firstLine(), ch: 0});
 const endOf = cm => ({line: cm.lastLine(), ch: cm.getLine(cm.lastLine()).length});
 
@@ -234,7 +240,7 @@ function setOverlay(cm, s) {
     cm.removeOverlay(old);
     overlays.delete(cm);
   }
-  if (!s) return;
+  if (!s || s.includes('\n')) return;
   const rx = new RegExp(esc(s), fold(s) ? 'gi' : 'g');
   const ov = {
     token(stream) {
@@ -327,7 +333,7 @@ const cmOfNode = t => (t && t.nodeType === 1 ? t : t && t.parentElement)?.closes
 
 function matchAround(cm, from, to) {
   const s = findEl.value;
-  if (!s || from.line !== to.line) return null;
+  if (!s || s.includes('\n') || from.line !== to.line) return null;
   const c = cm.getSearchCursor(s, {line: from.line, ch: 0}, opts(s));
   while (c.findNext()) {
     const a = c.from();
@@ -449,6 +455,7 @@ function open() {
     }
     if (findEl.value) refresh();
   }
+  grow(findEl);
   findEl.focus();
   findEl.select();
 }
@@ -465,6 +472,7 @@ function close() {
 function clearOrClose() {
   if (findEl.value) {
     findEl.value = '';
+    grow(findEl);
     refresh();
     findEl.focus();
   } else {
@@ -476,7 +484,10 @@ function toggleReplace() {
   isRep = !isRep;
   repRow.hidden = !isRep;
   toggleEl.classList.toggle('on', isRep);
-  if (isRep) replEl.focus();
+  if (isRep) {
+    grow(replEl);
+    replEl.focus();
+  }
 }
 
 const ACTIONS = {
@@ -499,8 +510,8 @@ function build() {
   bar.id = 'md-sb';
   bar.hidden = true;
   const field = (id, ph, extra) =>
-    `<div class="md-sb-field"><input id="${id}" type="text" placeholder="${ph}" autocomplete="off" ` +
-    `autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${id === 'md-sb-find' ? 'search' : 'done'}">${extra}</div>`;
+    `<div class="md-sb-field"><textarea id="${id}" rows="1" wrap="off" placeholder="${ph}" autocomplete="off" ` +
+    `autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${id === 'md-sb-find' ? 'search' : 'done'}"></textarea>${extra}</div>`;
   bar.innerHTML =
     '<div class="md-sb-row">' +
     field('md-sb-find', 'Search', '<span class="md-sb-count"></span>') +
@@ -536,7 +547,22 @@ function build() {
       ACTIONS[el.dataset.a]();
     }
   });
+  // multi-line text only comes from paste; the Enter key (also from IMEs) runs the action
+  const enterOnly = (el, fn) => el.addEventListener('beforeinput', e => {
+    const t = e.inputType;
+    if (t === 'insertLineBreak' || t === 'insertParagraph' || (t === 'insertText' && e.data === '\n')) {
+      e.preventDefault();
+      fn();
+    }
+  });
+  enterOnly(findEl, () => {
+    clearTimeout(timer);
+    ACTIONS.next();
+  });
+  enterOnly(replEl, replaceOne);
+  replEl.addEventListener('input', () => grow(replEl));
   findEl.addEventListener('input', () => {
+    grow(findEl);
     clearTimeout(timer);
     timer = setTimeout(refresh, 80);
   });
@@ -640,43 +666,50 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   gap: 6px;
 }
 #md-sb[hidden], #md-sb .md-sb-row[hidden] { display: none !important; }
-#md-sb .md-sb-row { display: flex; align-items: center; gap: 2px; }
+#md-sb .md-sb-row { display: flex; align-items: flex-start; gap: 2px; }
 #md-sb .md-sb-field {
   display: flex;
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  height: 40px;
+  min-height: 40px;
   margin-right: 2px;
   border-radius: 20px;
   background: var(--md-surface-v, #e3e7f2);
 }
 #md-sb .md-sb-field:focus-within { box-shadow: 0 0 0 2px var(--md-primary, #0b57d0); }
-#md-sb input {
+#md-sb textarea {
   display: block;
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
   height: 40px;
   min-height: 0;
+  max-height: 112px;
   box-sizing: border-box;
   margin: 0;
-  padding: 0 6px 0 14px;
+  padding: 11px 6px 11px 14px;
   border: 0 !important;
   border-radius: 20px !important;
   outline: none !important;
   background: transparent !important;
   color: var(--md-text, inherit) !important;
-  font: 14px/1.2 var(--family, system-ui, sans-serif);
+  font: 14px/18px var(--family, system-ui, sans-serif);
+  white-space: pre;
+  overflow: auto;
+  scrollbar-width: none;
+  resize: none;
   box-shadow: none;
 }
-#md-sb .md-sb-field:not(:has(.md-sb-count)) input,
-#md-sb .md-sb-field:has(.md-sb-count:empty) input { padding-right: 14px; }
-#md-sb input:focus { box-shadow: none !important; }
+#md-sb .md-sb-field:not(:has(.md-sb-count)) textarea,
+#md-sb .md-sb-field:has(.md-sb-count:empty) textarea { padding-right: 14px; }
+#md-sb textarea:focus { box-shadow: none !important; }
 #md-sb .md-sb-count {
   flex: 0 0 auto;
   min-width: 36px;
   padding: 0 14px 0 6px;
+  align-self: flex-start;
+  line-height: 40px !important;
   text-align: right;
   white-space: nowrap;
   color: var(--md-text-2, #555);
@@ -696,6 +729,7 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   box-sizing: border-box;
   width: 38px;
   height: 38px;
+  margin-top: 1px;
   border-radius: 19px;
   color: var(--md-text-2, #555);
   cursor: pointer;
