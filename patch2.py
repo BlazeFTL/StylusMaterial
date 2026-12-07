@@ -193,7 +193,6 @@ const ICON = {
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
 const MAX = 9999;
-const MAX_H = 112;
 
 let header;
 let bar;
@@ -220,13 +219,32 @@ const btn = (a, d, title) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></span>`;
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fold = s => s === s.toLowerCase();
-const opts = s => ({caseFold: fold(s)});
 const getEds = () => editor.getEditors(true).filter(Boolean);
-const grow = el => {
-  if (!el || !el.getClientRects().length) return;
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, MAX_H) + 'px';
-};
+const clean = s => s.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, '');
+const Q = {raw: null, s: '', q: '', o: {caseFold: true}};
+
+// Parsed query. Multi-line text from Gboard/IME copy can differ from the document in blank lines,
+// indentation, trailing spaces or invisible characters: when the exact text is nowhere in the
+// document, fall back to a whitespace-tolerant RegExp (decided once per query text).
+function getQ() {
+  const raw = findEl.value;
+  if (raw === Q.raw) return Q;
+  const s = clean(raw);
+  const caseFold = fold(s);
+  const o = {caseFold};
+  let q = s;
+  if (s.includes('\n') && s.trim() && !getEds().some(cm => cm.getSearchCursor(s, startOf(cm), o).findNext())) {
+    const head = /^\s*/.exec(s)[0];
+    const tail = /\s*$/.exec(s)[0];
+    q = new RegExp(
+      (head && (head.includes('\n') ? '\\n[ \\t]*' : '[ \\t]*')) +
+      s.trim().split(/\s+/).map(esc).join('\\s+') +
+      (tail && (tail.includes('\n') ? '[ \\t]*\\n' : '[ \\t]*')),
+      caseFold ? 'gi' : 'g');
+  }
+  Object.assign(Q, {raw, s, q, o});
+  return Q;
+}
 const startOf = cm => ({line: cm.firstLine(), ch: 0});
 const endOf = cm => ({line: cm.lastLine(), ch: cm.getLine(cm.lastLine()).length});
 
@@ -263,16 +281,23 @@ function clearCur() {
   cur = null;
 }
 
+let selfSel = 0;
+
 function select(cm, from, to) {
   clearCur();
-  cm.setSelection(from, to);
+  selfSel++;
+  try {
+    cm.setSelection(from, to);
+  } finally {
+    selfSel--;
+  }
   cm.scrollIntoView({from, to}, 120);
   cm.lastActive = Date.now();
   cur = {cm, mark: cm.markText(from, to, {className: 'md-find-cur'})};
 }
 
 function step(dir, inclusive) {
-  const s = findEl.value;
+  const {s, q, o} = getQ();
   const eds = getEds();
   if (!s || !eds.length) return false;
   const n = eds.length;
@@ -283,7 +308,7 @@ function step(dir, inclusive) {
     let from;
     if (i === 0) from = cm.getCursor(dir > 0 && !inclusive ? 'to' : 'from');
     else from = dir > 0 ? startOf(cm) : endOf(cm);
-    const c = cm.getSearchCursor(s, from, opts(s));
+    const c = cm.getSearchCursor(q, from, o);
     if (c.find(dir < 0)) {
       select(cm, c.from(), c.to());
       return true;
@@ -299,7 +324,7 @@ function tally(replaced) {
     countEl.classList.remove('none');
     return;
   }
-  const s = findEl.value;
+  const {s, q, o} = getQ();
   if (!s) {
     countEl.textContent = '';
     countEl.classList.remove('none');
@@ -309,7 +334,7 @@ function tally(replaced) {
   let total = 0;
   let idx = 0;
   for (const cm of getEds()) {
-    const c = cm.getSearchCursor(s, startOf(cm), opts(s));
+    const c = cm.getSearchCursor(q, startOf(cm), o);
     while (total < MAX && c.findNext()) {
       total++;
       if (!idx && f && cm === cur.cm && c.from().line === f.from.line && c.from().ch === f.from.ch) idx = total;
@@ -332,9 +357,9 @@ function scheduleTally() {
 const cmOfNode = t => (t && t.nodeType === 1 ? t : t && t.parentElement)?.closest?.('.CodeMirror')?.CodeMirror;
 
 function matchAround(cm, from, to) {
-  const s = findEl.value;
+  const {s, q, o} = getQ();
   if (!s || s.includes('\n') || from.line !== to.line) return null;
-  const c = cm.getSearchCursor(s, {line: from.line, ch: 0}, opts(s));
+  const c = cm.getSearchCursor(q, {line: from.line, ch: 0}, o);
   while (c.findNext()) {
     const a = c.from();
     const b = c.to();
@@ -374,8 +399,16 @@ function onChange() {
   scheduleTally();
 }
 
+// manual selection / caret move elsewhere: drop the "current match" mark (no double highlight)
+function onSel(cm) {
+  if (selfSel || !cur || cur.cm !== cm) return;
+  const f = cur.mark.find();
+  if (!f || CodeMirror.cmpPos(cm.getCursor('from'), f.from) || CodeMirror.cmpPos(cm.getCursor('to'), f.to)) clearCur();
+}
+
 CodeMirror.defineInitHook(cm => {
   cm.on('cursorActivity', onCursor);
+  cm.on('cursorActivity', onSel);
   cm.on('change', onChange);
 });
 
@@ -402,7 +435,7 @@ addEventListener('touchcancel', lpEnd, LP_OPT);
 
 function refresh() {
   clearTimeout(timer);
-  const s = findEl.value;
+  const {s} = getQ();
   for (const cm of getEds()) setOverlay(cm, s);
   clearCur();
   if (s) step(1, true);
@@ -410,15 +443,17 @@ function refresh() {
 }
 
 function replaceOne() {
-  const s = findEl.value;
+  const {s, q, o} = getQ();
   if (!s) return;
   const cm = cur ? cur.cm : activeCm();
   if (!cm) return;
   if (cm.somethingSelected()) {
-    const sel = cm.getSelection();
-    if (fold(s) ? sel.toLowerCase() === s : sel === s) {
+    const a = cm.getCursor('from');
+    const b = cm.getCursor('to');
+    const c = cm.getSearchCursor(q, a, o);
+    if (c.findNext() && !CodeMirror.cmpPos(c.from(), a) && !CodeMirror.cmpPos(c.to(), b)) {
       clearCur();
-      cm.replaceSelection(replEl.value, 'end');
+      cm.replaceSelection(clean(replEl.value), 'end');
     }
   }
   step(1);
@@ -426,14 +461,14 @@ function replaceOne() {
 }
 
 function replaceAll() {
-  const s = findEl.value;
+  const {s, q, o} = getQ();
   if (!s) return;
-  const r = replEl.value;
+  const r = clean(replEl.value);
   let n = 0;
   clearCur();
   for (const cm of getEds()) {
     cm.operation(() => {
-      const c = cm.getSearchCursor(s, startOf(cm), opts(s));
+      const c = cm.getSearchCursor(q, startOf(cm), o);
       while (n < 1e5 && c.findNext()) {
         c.replace(r);
         n++;
@@ -455,7 +490,6 @@ function open() {
     }
     if (findEl.value) refresh();
   }
-  grow(findEl);
   findEl.focus();
   findEl.select();
 }
@@ -472,7 +506,6 @@ function close() {
 function clearOrClose() {
   if (findEl.value) {
     findEl.value = '';
-    grow(findEl);
     refresh();
     findEl.focus();
   } else {
@@ -484,10 +517,7 @@ function toggleReplace() {
   isRep = !isRep;
   repRow.hidden = !isRep;
   toggleEl.classList.toggle('on', isRep);
-  if (isRep) {
-    grow(replEl);
-    replEl.focus();
-  }
+  if (isRep) replEl.focus();
 }
 
 const ACTIONS = {
@@ -560,9 +590,7 @@ function build() {
     ACTIONS.next();
   });
   enterOnly(replEl, replaceOne);
-  replEl.addEventListener('input', () => grow(replEl));
   findEl.addEventListener('input', () => {
-    grow(findEl);
     clearTimeout(timer);
     timer = setTimeout(refresh, 80);
   });
@@ -666,13 +694,13 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   gap: 6px;
 }
 #md-sb[hidden], #md-sb .md-sb-row[hidden] { display: none !important; }
-#md-sb .md-sb-row { display: flex; align-items: flex-start; gap: 2px; }
+#md-sb .md-sb-row { display: flex; align-items: center; gap: 2px; }
 #md-sb .md-sb-field {
   display: flex;
   align-items: center;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
+  height: 40px;
   margin-right: 2px;
   border-radius: 20px;
   background: var(--md-surface-v, #e3e7f2);
@@ -685,7 +713,6 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   min-width: 0;
   height: 40px;
   min-height: 0;
-  max-height: 112px;
   box-sizing: border-box;
   margin: 0;
   padding: 11px 6px 11px 14px;
@@ -708,8 +735,6 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   flex: 0 0 auto;
   min-width: 36px;
   padding: 0 14px 0 6px;
-  align-self: flex-start;
-  line-height: 40px !important;
   text-align: right;
   white-space: nowrap;
   color: var(--md-text-2, #555);
@@ -729,7 +754,6 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   box-sizing: border-box;
   width: 38px;
   height: 38px;
-  margin-top: 1px;
   border-radius: 19px;
   color: var(--md-text-2, #555);
   cursor: pointer;
@@ -746,8 +770,9 @@ SEARCH_CSS = r'''/* row 1: Styles, Beautify, RegExp ... Select all, Search, Copy
   color: var(--md-primary, #0b57d0);
   font: 500 13px/1 var(--family, system-ui, sans-serif);
 }
-.cm-md-find { background: rgba(255, 193, 7, .38); border-radius: 2px; }
-.md-find-cur { background: rgba(255, 140, 0, .62) !important; outline: 1px solid #f57c00; border-radius: 2px; }
+.cm-md-find { background: rgba(135, 206, 250, .38); }
+.md-find-cur { background: rgba(100, 190, 250, .55) !important; }
+.CodeMirror-focused .md-find-cur { background: transparent !important; }
 '''
 
 CM_DOM_JS = r'''
