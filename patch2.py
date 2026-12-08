@@ -107,9 +107,29 @@ addEventListener('cut', onClip, true);
 
 const textOf = e => e.clipboardData?.getData('text/plain') || e.clipboardData?.getData('text') || '';
 
+const lf = s => s.replace(/\r\n?/g, '\n');
+
+let toastEl;
+let toastTimer;
+const pasted = text => {
+  if (!toastEl) {
+    toastEl = document.getElementById('md-snack');
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.id = 'md-snack';
+      document.body.append(toastEl);
+    }
+  }
+  toastEl.textContent = `Pasted ${lf(text).length} chars`;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1800);
+};
+
 const put = (cm, text, origin) => {
   if (!text || cm.isReadOnly()) return;
-  cm.replaceSelection(text.replace(/\r\n?/g, '\n'), 'end', origin);
+  cm.replaceSelection(lf(text), 'end', origin);
+  if (origin === 'paste') pasted(text);
 };
 
 const readClip = cm => {
@@ -139,15 +159,70 @@ addEventListener('paste', e => {
   const cm = cmOf(e.target);
   if (!cm) return;
   cancelPend(cm);
-  if (cm.isReadOnly() || textOf(e)) return;
+  if (cm.isReadOnly()) return;
+  const text = textOf(e);
+  if (text) {
+    pasted(text);
+    return;
+  }
   e.preventDefault();
   e.stopImmediatePropagation();
   readClip(cm);
 }, true);
 
+// Gboard's Paste is an IME commit, not a "paste" event. Gecko then edits CodeMirror's DOM itself,
+// which can eat line breaks and detach gutters (Node.removeChild error). Apply such commits to the
+// document ourselves and rebuild the lines.
+let ime;
+
 addEventListener('compositionstart', e => {
+  ime = null;
   const cm = cmOf(e.target);
-  if (cm) cancelPend(cm);
+  if (!cm) return;
+  cancelPend(cm);
+  if (cm.isReadOnly() || cm.getOption('inputStyle') !== 'contenteditable') return;
+  const input = cm.display.input;
+  if (input.readDOMTimeout != null) return;
+  if (input.composing?.done) input.composing = null;
+  try {
+    input.pollSelection();
+  } catch {
+    // ignore
+  }
+  if (cm.listSelections().length > 1) return;
+  const [from, to] = [cm.getCursor('from'), cm.getCursor('to')];
+  ime = {cm, from, to, data: e.data, t: performance.now()};
+}, true);
+
+addEventListener('compositionend', e => {
+  const c = ime;
+  ime = null;
+  const cm = cmOf(e.target);
+  if (!c || c.cm !== cm) return;
+  const text = lf(e.data || '');
+  const changed = text !== lf(c.data || '');
+  const bulk = changed && (text.includes('\n') || text.length > 30);
+  // started and committed at once: Paste or a suggestion, not typing
+  const paste = bulk || changed && text.length > 1 && performance.now() - c.t < 100;
+  if (!paste && c.from.line === c.to.line) return;
+  const input = cm.display.input;
+  e.stopImmediatePropagation();
+  input.composing = {data: text, done: false};
+  setTimeout(() => {
+    clearTimeout(input.readDOMTimeout);
+    input.readDOMTimeout = null;
+    input.composing = null;
+    cm.operation(() => {
+      cm.setSelection(c.from, c.to);
+      cm.replaceSelection(text, 'end', paste ? 'paste' : '+input');
+      cm.setOption('mode', cm.getOption('mode')); // redraws every line
+    });
+    cm.scrollIntoView(null, 80);
+    if (bulk) pasted(text);
+    else if (paste) {
+      navigator.clipboard?.readText().then(t => lf(t) === text && pasted(text), () => {});
+    }
+  });
 }, true);
 
 addEventListener('beforeinput', e => {
@@ -807,6 +882,12 @@ module.exports = makePatchOptions([
     [/(gutterWrap\.appendChild\(elt\()"div"(, \[found\])/, X],
     // empty line: its zero-width space text node is copied too; draw it with ::before instead
     [/(zwspSupported \? elt\("span", )"\\u200b"(\) :)/, '$1null, "md-zw"$2'],
+    // native IME edits may already have removed these nodes: removeChild would throw
+    [/lineView\.node\.removeChild\((lineView\.gutter)\)/, '$1.remove()'],
+    [/lineView\.node\.removeChild\((lineView\.gutterBackground)\)/, '$1.remove()'],
+    [/cm\.display\.lineSpace\.removeChild\((kludge)\)/, '$1.remove()'],
+    // md-zw empty lines have no text: keep them when CodeMirror reads edited DOM back
+    [/(node\.textContent\.length == 0)(\) \{ return \})/, '$1 && !node.querySelector(".md-zw")$2'],
   ],
   ['codemirror/addon/fold/foldgutter',
     [/(var elt = document\.createElement\()"div"(\))/, X],
