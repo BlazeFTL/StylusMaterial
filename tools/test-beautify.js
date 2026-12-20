@@ -1,16 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const {test} = require('node:test');
+const {describe, test} = require('node:test');
+const beautify = require('../src/vendor-overwrites/beautify/beautify-css-mod.js').default;
 const less = require('less');
 
-(async () => {
-  const source = fs.readFileSync(path.join(__dirname,
-    '../src/vendor-overwrites/beautify/beautify-css-mod.js'), 'utf8');
-  const {default: beautify} = await import(
-    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+describe('beautify-css-mod', () => {
   const cases = [
     ['nested :not', 'table{tr:not(:nth-child(2), :last-child){display:none}}',
       'tr:not(:nth-child(2), :last-child)'],
@@ -80,6 +75,18 @@ const less = require('less');
       assert.equal(after.css, before.css);
     }
   });
+  test('Stylus {var} interpolation is not a block', () => {
+    const stylus = code => beautify(code, {}, true);
+    const css = '{selectors} {\n    background-color: rgba(0, 0, 0, 0.2) !important;\n}';
+    assert.equal(stylus(css), css);
+    assert.equal(stylus('{$sel}:hover,.foo-{name}{color:red}'),
+      '{$sel}:hover,\n.foo-{name} {\n    color: red\n}');
+    assert.equal(stylus('.a{-webkit-{prop}:red}'), '.a {\n    -webkit-{prop}: red\n}');
+    const nested = stylus('i=2;.a{:nth-child({i}){color:red}}');
+    assert.ok(nested.includes(':nth-child({i}) {'), nested);
+    assert.equal(stylus(nested), nested);
+    assert.equal(beautify('.a{b}'), '.a {\n    b\n}', 'only Stylus code is affected');
+  });
   test('cursor translation through nested selectors', () => {
     const css = 'table{tr:not(:nth-child(2), :last-child){display:none;}}';
     const tokens = ['last-child', 'display', 'none'];
@@ -146,4 +153,4 @@ const less = require('less');
       beautify('@page{margin:1cm;}', {indent_conditional: false}),
       '@page {\nmargin: 1cm;\n}');
   });
-})();
+});
