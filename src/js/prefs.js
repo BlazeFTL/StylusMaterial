@@ -1,12 +1,13 @@
 /** Don't use this file in content script context! */
+import {k_busy, kBadFavs, kNone} from './consts';
 import {
-  k_busy, kBadFavs, kNone, pArrowKeysTraverse, pDisableAll, pEditorBeautifyHotkey,
-  pEditorColorpickerHotkey, pEditorLinter, pEditorLinterOn, pEditorPanelAutoHide, pEditorTheme,
-  pEditorToggleHotkey,
-  pEditorToggleSave, pExposeIframes, pFavicons, pFaviconsGray, pKeyMap, pLintReportDelay,
+  pArrowKeysTraverse, pDisableAll, pEditorBeautifyHotkey, pEditorColorpickerHotkey, pEditorLinter,
+  pEditorLinterOn, pEditorPanelAutoHide, pEditorTheme, pEditorToggleHotkey, pEditorToggleSave,
+  pExposeIframes, pFavicons, pFaviconsGray, pImportStyleState, pKeyMap, pLintReportDelay,
   pLivePreview, pManageNewUi, pManageNewUiTargets, pOpenEditInWindow, pPatchCsp,
-  pPopupTogglerExpanded, pStyleViaASS, pStyleViaXhr, pSync, pUrlInstaller, STORAGE_KEY,
-} from '@/js/consts';
+  pPopupTogglerExpanded, pStyleViaASS, pStyleViaXhr, pSync, pUrlInstaller,
+  STORAGE_KEY,
+} from './consts-prefs';
 import {API} from './msg-api';
 import {swController} from './msg-init'; // also installs API handler for own pages
 import {deepCopy, deepEqual, describeClient, makePropertyPopProxy} from './util';
@@ -51,6 +52,7 @@ const defaults = {
   [pStyleViaXhr + '.sites']: '',
   [pStyleViaXhr + '.sitesOnly']: false,
 
+  [pImportStyleState]: true,      // enable/disable existing styles to match the backup
   [pUrlInstaller]: true,          // auto-open installer page for supported .user.css urls
   'windowPosition': {},           // detached window position
   'compactWidth': 850,
@@ -89,6 +91,7 @@ const defaults = {
   'manage.newUI.sort': 'title,asc',
   'manage.searchMode': 'meta',
 
+  'editor.options.on': true,      // keep existing CodeMirror overrides enabled
   'editor.options': {},           // CodeMirror.defaults.*
   'editor.toc.expanded': true,    // UI element state: expanded/collapsed
   'editor.options.expanded': true, // UI element state: expanded/collapsed

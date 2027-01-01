@@ -108,6 +108,12 @@
     "message": "Click to uninstall",
     "description": "Label for the overlay on a style thumbnail when installed via inline search in the popup"
   },
+  "cm_advancedOptions": {
+    "message": "Advanced options"
+  },
+  "cm_advancedOptionsHint": {
+    "message": "See the <a>CodeMirror v5 documentation</a>. Changes apply when you reopen the editor."
+  },
   "cm_arrowKeysTraverse": {
     "message": "Arrow keys ↑↓ traverse sections",
     "description": "Label for the option in the editor."
@@ -127,6 +133,9 @@
   "cm_colorpicker": {
     "message": "Colorpickers for CSS colors",
     "description": "Label for the checkbox controlling colorpicker option for the style editor."
+  },
+  "cm_currentEditorOptions": {
+    "message": "Current editor options"
   },
   "cm_indentWithTabs": {
     "message": "Use tabs with smart indentation",
@@ -558,6 +567,10 @@
   "importReplaceTooltip": {
     "message": "Discard contents of current style and overwrite it with the imported style",
     "description": "Label for the button to import and overwrite current style"
+  },
+  "importReportEnableDisable": {
+    "message": "Enable/disable existing styles to match the backup",
+    "description": "Checkbox in the import report. Uncheck to restore the previous states."
   },
   "importReportLegendAdded": {
     "message": "added",

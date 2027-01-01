@@ -1,4 +1,5 @@
-import {kPopup, pEditorToggleSave} from '@/js/consts';
+import {kPopup} from '@/js/consts';
+import {pEditorToggleSave} from '@/js/consts-prefs';
 import {$create, $rootCL} from '@/js/dom';
 import {API} from '@/js/msg-api';
 import {__values} from '@/js/prefs';
@@ -191,7 +192,7 @@ const editor = self.editor = {
       const old = toc.el.$('.' + cls);
       const el = elFirst || toc.el.children[first];
       if (old && old !== el) old.classList.remove(cls);
-      el.classList.add(cls);
+      el?.classList.add(cls);
     }
   },
 

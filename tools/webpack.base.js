@@ -16,7 +16,7 @@ const patchLESS = require('./wp-patch-less');
 
 const sharedPlugins = [
   new webpack.ids.NamedChunkIdsPlugin({context: SRC + JS}),
-  new InlineConstantExportsPlugin([/[/\\](consts|dom-themer|sync-util)\.js$/]),
+  new InlineConstantExportsPlugin([/[/\\](consts[-\w]*|dom-themer|sync-util)\.js$/]),
   (MV3 || BUILD === 'firefox') &&
     new webpack.NormalModuleReplacementPlugin(/scrollbar-chrome-dark\.css$/, 'data:text/css,'),
   (MV3 || BUILD === 'firefox') &&
@@ -37,30 +37,16 @@ const patchLZString = {
   loader: './tools/wp-lzstring-loader.js',
   test: require.resolve('lz-string-unsafe'),
 };
-/** calc plugin for clamp() is broken: https://github.com/postcss/postcss-calc/issues/123 */
-const skipClamp = [
-  'js/dlg/config-dialog.css',
-];
-const skipClampUse = [
-  MiniCssExtractPlugin.loader,
-  {loader: 'css-loader', options: {importLoaders: 1}},
-];
 /** @type {import('webpack/types').ModuleOptions['rules']} */
 const moduleRules = [
-  ...skipClamp.flatMap(skip => [{
-    test: (skip = path.resolve(SRC + skip)),
-    use: [...skipClampUse, 'postcss-loader'],
-  },
   {
     test: /\.css$/,
-    exclude: [skip],
-    use: [...skipClampUse, {
-      loader: 'postcss-loader',
-      options: {
-        postcssOptions: augment({plugins: ['postcss-calc']}, require('../postcss.config')),
-      },
-    }],
-  }]),
+    use: [
+      MiniCssExtractPlugin.loader,
+      {loader: 'css-loader', options: {importLoaders: 1}},
+      'postcss-loader',
+    ],
+  },
   {
     test: /\.(png|svg|jpe?g|gif|ttf)$/i,
     type: 'asset/resource',
